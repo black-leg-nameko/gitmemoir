@@ -1,7 +1,8 @@
 export function estimateTokens(text: string): number {
-  const jpChars = (text.match(/[　-鿿＀-￯]/g) || []).length;
-  const otherChars = text.length - jpChars;
-  return Math.ceil(jpChars / 2 + otherChars / 4);
+  // Approximation: CJK characters ≈ 2 chars/token, everything else ≈ 4 chars/token
+  const cjkChars = (text.match(/[　-鿿＀-￯]/g) || []).length;
+  const otherChars = text.length - cjkChars;
+  return Math.ceil(cjkChars / 2 + otherChars / 4);
 }
 
 export function truncateToTokenLimit(text: string, limit: number): { text: string; truncated: boolean } {

@@ -1,90 +1,90 @@
 # git-memoir
 
-> Claude Code のセッション記憶を `git commit` と同期する、最小限のツール。
+> Session memory for Claude Code, synced to every `git commit`.
 
-**依存ゼロ・Markdown のみ・git ネイティブ。**
+**Zero dependencies · Plain Markdown · Git-native.**
 
 ```
 git commit -m "feat: add auth"
-# → .memoir/current.md が自動更新される
+# → .memoir/current.md updates automatically
 
-# 翌日、新セッション開始
+# Next day, start a new session
 claude
-# → "昨日の続きから始めます。auth 実装の途中です..." と自動注入
+# → "Continuing from yesterday: JWT auth middleware half done..." injected automatically
 ```
 
 ---
 
-## なぜ git-memoir か
+## Why git-memoir?
 
-Claude Code はセッションをまたいで記憶を保持しない。  
-毎回「どこまで作ったか」「なぜそう決めたか」を再説明するために **平均20分**を失っている。
+Claude Code has no memory between sessions. Every time you open a new session, you spend ~20 minutes re-explaining where you left off and why you made certain decisions.
 
-既存の解決策は重すぎる:
+Existing solutions are too heavy:
 
-| ツール | 問題 |
+| Tool | Problem |
 |---|---|
-| claude-mem | SQLite + ChromaDB + ONNX + HuggingFace モデルが必要 |
-| 手書きCLAUDE.md | 更新を忘れる。git と乖離する |
-| **git-memoir** | **`git commit` したら自動で記録。それだけ。** |
+| claude-mem | Requires SQLite + ChromaDB + ONNX + HuggingFace models |
+| Hand-written CLAUDE.md | You forget to update it. It drifts from the code. |
+| **git-memoir** | **Every `git commit` records your context automatically. That's it.** |
 
 ---
 
-## インストール
+## Install
 
 ```bash
 npx git-memoir init
 ```
 
-git リポジトリの中で実行するだけ。以下が自動でセットアップされます:
+Run inside any git repository. This sets up:
 
-- `.memoir/` ディレクトリ（セッション記憶の保存先）
-- `.gitignore` への `.memoir/` 追記（個人記憶として扱う）
-- `.git/hooks/post-commit`（`git commit` のたびに自動スナップショット）
+- `.memoir/` — session memory storage
+- `.gitignore` entry for `.memoir/` (kept local by default)
+- `.git/hooks/post-commit` — snapshots state on every commit
 
 ---
 
-## Claude Code との連携
+## Connect to Claude Code
 
 ```bash
 npx git-memoir setup
 ```
 
-`.claude/settings.json` に以下の hooks が追記されます:
+Adds hooks to `.claude/settings.json`:
 
-- **SessionStart** → セッション開始時に前回の状態を自動注入
-- **Stop / PreCompact** → セッション終了時に状態を自動保存
+- **SessionStart** → injects previous session state at the start of each session
+- **Stop / PreCompact** → saves current state when the session ends
 
 ---
 
-## 使い方
+## Usage
 
-### 基本フロー（自動）
+### Automatic (default)
 
 ```bash
 git commit -m "feat: add auth"
-# → .memoir/current.md が自動更新される
+# → .memoir/current.md updates automatically
 
-# 翌日 claude を起動すると...
-# → 前回のセッション状態が自動でコンテキストに注入される
+# Start Claude Code the next day...
+claude
+# → Previous session context is injected automatically
 ```
 
-### 手動スナップショット
+### Manual snapshot
 
 ```bash
 npx git-memoir snapshot
 ```
 
-### アーキテクチャ決定を記録
+### Record an architecture decision
 
 ```bash
-npx git-memoir decision "JWT を採用" \
-  --reason="モバイル対応で stateless が必要"
+npx git-memoir decision "Use JWT" \
+  --reason="need stateless auth for mobile clients"
 ```
 
-`decisions.md` に記録され、次回セッションの注入コンテキストに含まれます。
+Saved to `decisions.md` and included in the next session's injected context.
 
-### 現在の状態を確認
+### Check current status
 
 ```bash
 npx git-memoir status
@@ -102,67 +102,67 @@ memoir status
                   ✓ post-commit
 ```
 
-### チームへの共有（将来）
+### Share with your team (coming soon)
 
 ```bash
 npx git-memoir share
-# decisions.md の確定済み決定を CLAUDE.md に昇格
+# Promotes confirmed decisions from decisions.md to CLAUDE.md
 ```
 
 ---
 
-## `.memoir/` の構造
+## What gets stored
 
 ```
 .memoir/
-├── current.md      # 現在進行中のセッション状態（Claude に注入される）
-├── decisions.md    # アーキテクチャ決定記録（ADR lite）
-├── index.md        # セッション一覧
-├── sessions/       # 過去セッションのアーカイブ
+├── current.md      # Active session state (injected into Claude)
+├── decisions.md    # Architecture decision log (ADR-lite)
+├── index.md        # Session history index
+├── sessions/       # Archived past sessions
 │   ├── 2026-05-05T14-23.md
 │   └── 2026-05-04T09-11.md
-└── config.json     # 設定
+└── config.json     # Configuration
 ```
 
-`current.md` の例:
+Example `current.md`:
 
 ```markdown
 # memoir: current session
 
-updated: 2026-05-05T14:23:11+09:00
+updated: 2026-05-05T14:23:11+00:00
 commit: abc1234 (feat: add JWT auth middleware)
 branch: feature/auth
 
 ## what we're doing
-JWT 認証ミドルウェアの実装。/api/auth/login エンドポイント完成済み。
-次は /api/auth/refresh のリフレッシュトークン検証。
+Implementing JWT auth middleware. /api/auth/login endpoint complete.
+Next: refresh token validation for /api/auth/refresh.
 
 ## files in focus
 - src/middleware/auth.ts
 - src/routes/auth.ts
-- tests/auth.test.ts (3/7 パス中)
+- tests/auth.test.ts (3/7 passing)
 
 ## decisions made this session
-- JWT secret は環境変数 JWT_SECRET から取得
-- トークン有効期限: access 15min / refresh 7days
+- JWT secret read from JWT_SECRET env var
+- Token expiry: access 15min / refresh 7days
 
 ## blocked / next
-- [ ] refresh token の rotation 実装
-- [ ] logout 時の token blacklist（Redis か DB か未決定）
+- [ ] Implement refresh token rotation
+- [ ] Token blacklist on logout (Redis vs DB — undecided)
 ```
 
 ---
 
-## 設計原則
+## Design principles
 
-- **Zero external dependency** — DB なし、LLM API なし（`commander` のみ）
-- **Git-native** — `git commit` のライフサイクルに乗る
-- **Token-aware** — 注入は 300 トークン以内（設定可）
-- **Opt-in** — `init` だけで動く。hooks は任意
+- **Zero external dependency** — No DB, no LLM API calls (`commander` only)
+- **Git-native** — Rides the `git commit` lifecycle naturally
+- **Token-aware** — Injection stays under 300 tokens (configurable)
+- **Opt-in** — `init` is all you need; hooks are optional
 
 ---
 
-## 設定
+## Configuration
 
 `.memoir/config.json`:
 
@@ -177,14 +177,14 @@ JWT 認証ミドルウェアの実装。/api/auth/login エンドポイント完
 
 ---
 
-## 動作環境
+## Requirements
 
 - Node.js >= 20
 - git >= 2.0
-- Claude Code（`setup` コマンドで hooks 設定）
+- Claude Code (for `setup` hooks)
 
 ---
 
-## ライセンス
+## License
 
 MIT

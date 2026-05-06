@@ -1,132 +1,132 @@
-# git-memoir — 仕様書 v0.1
+# git-memoir — Design Specification v0.1
 
-> Claude Codeに読み込ませる実装指示書。
-> このファイルをプロジェクトルートに置き `claude` を起動すること。
+> Implementation reference for Claude Code.
+> Place this file in the project root and launch `claude` to begin.
 
 ---
 
-## 0. コンテキスト: なぜ作るか
+## 0. Context: Why build this?
 
-Claude Code はセッションをまたいで記憶を保持しない。
-開発者は毎回「今どこまで作ったか・なぜそう決めたか」を再説明するために
-平均 20 分を失っている（実測値, chudi.dev 2026）。
+Claude Code has no memory between sessions.
+Developers lose ~20 minutes every session re-explaining "where we left off" and
+"why we made that decision" (measured, chudi.dev 2026).
 
-既存の解決策（claude-mem, ECC）は以下の問題を抱えている。
+Existing solutions (claude-mem, ECC) have the following problems:
 
-| 問題 | 詳細 |
+| Problem | Detail |
 |---|---|
-| 依存が重い | SQLite + ChromaDB + ONNX + HuggingFace モデルが必要 |
-| 複雑すぎる | claude-mem は v12 時点で 200 以上のリリース、regression 頻発 |
-| LLM 呼び出しコスト | セッション圧縮のたびに API クレジットを消費 |
-| git と分離 | コードの変化とコンテキストが別管理で乖離する |
+| Heavy dependencies | Requires SQLite + ChromaDB + ONNX + HuggingFace models |
+| Too complex | claude-mem has 200+ releases by v12, frequent regressions |
+| LLM call cost | Consumes API credits on every session compaction |
+| Disconnected from git | Code changes and context are managed separately and drift apart |
 
-**git-memoir が目指すポジション: "git と同じ体験で動くセッション記憶"**
+**git-memoir's target position: "session memory that works just like git"**
 
 ```
 git commit -m "feat: add auth"
-# → 自動でセッション状態を .memoir/ に記録
+# → session state saved to .memoir/ automatically
 
-# 翌日、新セッション開始
+# Next day, start a new session
 claude
-# → "昨日の続きから始めます。auth 実装の途中です..." と自動注入
+# → "Continuing from yesterday: auth implementation in progress..." injected automatically
 ```
 
 ---
 
-## 1. プロジェクト概要
+## 1. Project Overview
 
-| 項目 | 内容 |
+| Item | Detail |
 |---|---|
-| プロジェクト名 | git-memoir |
-| 略称 | memoir |
-| ターゲット | Claude Code / Cursor / Gemini CLI ユーザー |
-| コア思想 | **Zero dependency · Plain Markdown · Git-native** |
-| ライセンス | MIT |
-| 実装言語 | TypeScript (Node.js ≥ 20) |
-| インストール | `npx git-memoir init` 一発 |
+| Project name | git-memoir |
+| Short name | memoir |
+| Target users | Claude Code / Cursor / Gemini CLI users |
+| Core philosophy | **Zero dependency · Plain Markdown · Git-native** |
+| License | MIT |
+| Language | TypeScript (Node.js ≥ 20) |
+| Install | `npx git-memoir init` — one command |
 
 ---
 
-## 2. 設計原則
+## 2. Design Principles
 
-### 原則 1: Zero external dependency
-- npm install で入るのは TypeScript 型定義のみ
-- DB なし。LLM API 呼び出しなし（オプション機能を除く）
-- ストレージは `.memoir/` 以下の Plain Markdown と JSON
+### Principle 1: Zero external dependency
+- Only TypeScript type definitions installed via npm
+- No DB. No LLM API calls (except optional features)
+- Storage is Plain Markdown and JSON under `.memoir/`
 
-### 原則 2: Git-native
-- `git commit` の post-commit hook として自然に動作
-- `.memoir/` は `.gitignore` のデフォルト対象（個人記憶として扱う）
-- チーム共有したい場合は `git memoir share` で CLAUDE.md に昇格できる
+### Principle 2: Git-native
+- Runs naturally as a `git commit` post-commit hook
+- `.memoir/` is gitignored by default (treated as personal memory)
+- Use `git memoir share` to promote decisions to CLAUDE.md for team sharing
 
-### 原則 3: Claude Code hooks に乗る
-- Claude Code の公式 hook 機構（SessionStart / PostToolUse / PreCompact / Stop）をそのまま使用
-- サイドカープロセス・デーモン不要
-- hook スクリプトはシェルスクリプト（bash/sh）で記述し、Node.js 起動コストを避ける
+### Principle 3: Ride Claude Code hooks
+- Uses Claude Code's official hook system (SessionStart / PostToolUse / PreCompact / Stop) directly
+- No sidecar processes or daemons required
+- Hook scripts written in shell (bash/sh) to avoid Node.js startup overhead
 
-### 原則 4: Token-aware
-- セッション開始時の注入は先頭 300 トークン以内に収める
-- 古いエントリは自動 rotate（デフォルト 7 日）
-- 圧縮は LLM を使わず、ルールベースの要約（最新優先・重複排除）
+### Principle 4: Token-aware
+- Injection at session start is capped at 300 tokens
+- Old entries are rotated automatically (default: 7 days)
+- Summarisation uses rule-based truncation without LLM calls (newest-first, deduplication)
 
-### 原則 5: Opt-in progressive disclosure
+### Principle 5: Opt-in progressive disclosure
 ```
-Level 0: git commit hook のみ（デフォルト）
-Level 1: Claude Code hooks 追加（/memoir setup で設定）
-Level 2: LLM 要約オプション（MEMOIR_LLM=claude|gemini で有効化）
+Level 0: git commit hook only (default)
+Level 1: Claude Code hooks added (configured via memoir setup)
+Level 2: LLM summarisation option (enabled via MEMOIR_LLM=claude|gemini)
 ```
 
 ---
 
-## 3. ディレクトリ構成
+## 3. Directory Structure
 
 ```
 project-root/
 ├── .memoir/
-│   ├── index.md          # セッション一覧（最新 30 件）
-│   ├── current.md        # 現在進行中のセッション状態
-│   ├── decisions.md      # アーキテクチャ決定記録（ADR lite）
+│   ├── index.md          # Session index (latest 30)
+│   ├── current.md        # Active session state
+│   ├── decisions.md      # Architecture decision log (ADR-lite)
 │   ├── sessions/
 │   │   ├── 2026-05-05T14-23.md
 │   │   └── 2026-05-04T09-11.md
-│   └── config.json       # memoir 設定
-├── CLAUDE.md             # （memoir が管理しない。ユーザーが書く）
+│   └── config.json       # memoir configuration
+├── CLAUDE.md             # (not managed by memoir — written by the user)
 └── .git/
     └── hooks/
-        └── post-commit   # memoir が自動追記
+        └── post-commit   # memoir appends to this automatically
 ```
 
 ---
 
-## 4. ファイルフォーマット
+## 4. File Formats
 
 ### 4.1 current.md
 
 ```markdown
 # memoir: current session
 
-updated: 2026-05-05T14:23:11+09:00
+updated: 2026-05-05T14:23:11+00:00
 commit: abc1234 (feat: add JWT auth middleware)
 branch: feature/auth
 
 ## what we're doing
-JWT 認証ミドルウェアの実装。/api/auth/login エンドポイント完成済み。
-次は /api/auth/refresh のリフレッシュトークン検証。
+Implementing JWT auth middleware. /api/auth/login endpoint complete.
+Next: refresh token validation for /api/auth/refresh.
 
 ## files in focus
-- src/middleware/auth.ts (メイン実装)
-- src/routes/auth.ts (エンドポイント定義)
-- tests/auth.test.ts (テスト: 3/7 パス中)
+- src/middleware/auth.ts (main implementation)
+- src/routes/auth.ts (endpoint definitions)
+- tests/auth.test.ts (3/7 passing)
 
 ## decisions made this session
-- JWT secret は環境変数 JWT_SECRET から取得（ハードコード禁止）
-- トークン有効期限: access 15min / refresh 7days
-- bcrypt rounds: 12（パフォーマンステスト後に決定）
+- JWT secret read from JWT_SECRET env var (no hardcoding)
+- Token expiry: access 15min / refresh 7days
+- bcrypt rounds: 12 (decided after performance testing)
 
 ## blocked / next
-- [ ] refresh token の rotation 実装
-- [ ] logout 時の token blacklist（Redis か DB か未決定）
-- [ ] E2E テスト追加
+- [ ] Implement refresh token rotation
+- [ ] Token blacklist on logout (Redis vs DB — undecided)
+- [ ] Add E2E tests
 ```
 
 ### 4.2 decisions.md
@@ -135,19 +135,19 @@ JWT 認証ミドルウェアの実装。/api/auth/login エンドポイント完
 # memoir: decisions log
 
 ## 2026-05-05 | auth: JWT vs session cookie
-**決定**: JWT を採用
-**理由**: モバイルクライアント対応のため stateless が必要
+**decision**: Use JWT
+**reason**: Need stateless auth for mobile client support
 **commit**: abc1234
-**覆す条件**: SSR 主体になったら session cookie 再検討
+**reversion**: Reconsider session cookies if SSR becomes primary
 
-## 2026-05-04 | db: ORM 選定
-**決定**: Prisma を採用（Drizzle は見送り）
-**理由**: チームの既存知識・型安全性
+## 2026-05-04 | db: ORM selection
+**decision**: Use Prisma (not Drizzle)
+**reason**: Team familiarity and type safety
 **commit**: def5678
-**覆す条件**: Edge Runtime 対応が必要になったら Drizzle へ
+**reversion**: Switch to Drizzle if Edge Runtime support is needed
 ```
 
-### 4.3 セッションファイル (sessions/YYYY-MM-DDTHH-MM.md)
+### 4.3 Session files (sessions/YYYY-MM-DDTHH-MM.md)
 
 ```markdown
 # session: 2026-05-05T14:23
@@ -158,27 +158,27 @@ files_touched: 8
 tests_delta: +3 pass, 0 fail
 
 ## summary
-JWT auth の基本実装完了。トークン検証・発行ロジック実装済み。
-refresh token の rotation は次セッションへ持ち越し。
+Completed basic JWT auth implementation. Token verification and issuance logic done.
+Refresh token rotation carried over to next session.
 
 ## key decisions
-- JWT_SECRET を env から取得する設計を確立
-- bcrypt rounds=12 に決定（rounds=10 は速いが YC の推奨 12 に従う）
+- Established reading JWT_SECRET from env
+- Settled on bcrypt rounds=12 (rounds=10 faster but following YC recommendation of 12)
 
 ## what broke
-- tests/auth.test.ts の mock setup でハマった（30min 消費）
-  → jest.mock のホイスティング問題。vi.mock に変更で解決
+- Got stuck on mock setup in tests/auth.test.ts (30min)
+  → jest.mock hoisting issue. Fixed by switching to vi.mock
 
 ## context for next session
-refresh_token_rotation ブランチを切って実装予定。
-DB か Redis かの判断を先に下す必要あり。
+Plan to branch off refresh_token_rotation and implement.
+Need to decide DB vs Redis first.
 ```
 
 ---
 
-## 5. Claude Code hooks 設定
+## 5. Claude Code Hook Configuration
 
-`memoir setup` 実行後、`.claude/settings.json` に以下が追記される。
+After running `memoir setup`, the following is added to `.claude/settings.json`:
 
 ```json
 {
@@ -219,109 +219,109 @@ DB か Redis かの判断を先に下す必要あり。
 
 ---
 
-## 6. CLI コマンド仕様
+## 6. CLI Command Specification
 
 ### 6.1 `npx git-memoir init`
 
-**目的**: プロジェクトへの初期セットアップ
+**Purpose**: Initial setup for a project
 
 ```
-処理:
-1. .memoir/ ディレクトリ作成
-2. .memoir/config.json 生成（デフォルト設定）
-3. .gitignore に .memoir/ を追記（既存エントリ確認後）
-4. .git/hooks/post-commit に memoir 呼び出しを追記
-5. "memoir setup を実行して Claude Code hooks も設定できます" を表示
+Steps:
+1. Create .memoir/ directory
+2. Generate .memoir/config.json (default settings)
+3. Append .memoir/ to .gitignore (checks for existing entry first)
+4. Append memoir invocation to .git/hooks/post-commit
+5. Display "Run memoir setup to also configure Claude Code hooks (SessionStart / Stop)"
 ```
 
-**エラー処理**:
-- git リポジトリでない場合: エラー終了（git init を促す）
-- .memoir/ が既存: `--force` フラグなしは差分のみ更新
+**Error handling**:
+- Not a git repository: exit with error (prompt to run git init)
+- .memoir/ already exists: without `--force`, update missing files only
 
 ---
 
 ### 6.2 `npx git-memoir snapshot`
 
-**目的**: 現在のセッション状態をキャプチャして .memoir/ に書き込む
+**Purpose**: Capture current session state and write to `.memoir/`
 
 ```
-オプション:
+Options:
   --trigger=<precompact|stop|manual|commit>
-  --message="補足メッセージ"
+  --message="supplemental message"
 
-処理:
-1. git log -1 で最新コミット情報取得
-2. git diff --name-only HEAD~1 HEAD で変更ファイル一覧取得
-3. .memoir/current.md を更新
-4. --trigger=stop|precompact の場合は sessions/ にもアーカイブ
-5. トークン数チェック（300 token 超過警告）
+Steps:
+1. Get latest commit info via git log -1
+2. Get changed file list via git diff --name-only HEAD~1 HEAD
+3. Update .memoir/current.md
+4. If --trigger=stop|precompact: also archive to sessions/
+5. Token count check (warn if over 300 tokens)
 
-出力:
+Output:
   stdout: "memoir: snapshot saved → .memoir/current.md"
-  exit 0 で成功（hook から呼ばれるため、非ゼロ終了は避ける）
+  Always exit 0 (called from hooks — non-zero exit must be avoided)
 ```
 
-**current.md の生成ロジック**:
-- `## what we're doing` → git commit message から自動生成
-- `## files in focus` → 直近 3 コミットの変更ファイルから抽出
-- `## decisions made this session` → decisions.md の当日分を参照
-- `## blocked / next` → 前回 current.md の `## blocked / next` を引継ぎ（ユーザーが更新するまで保持）
+**current.md generation logic**:
+- `## what we're doing` → auto-generated from git commit message
+- `## files in focus` → extracted from changed files in the last 3 commits
+- `## decisions made this session` → reads today's entries from decisions.md
+- `## blocked / next` → carried over from previous current.md (held until user updates)
 
 ---
 
 ### 6.3 `npx git-memoir inject`
 
-**目的**: SessionStart hook から呼ばれ、stdout にコンテキストを出力
+**Purpose**: Called from SessionStart hook; writes context to stdout
 
 ```
-処理:
-1. .memoir/current.md を読み込む
-2. .memoir/decisions.md の直近 5 件を読み込む
-3. 300 トークン以内に収まるよう truncate
-4. stdout に出力（Claude Code が自動的に system context に注入する）
+Steps:
+1. Read .memoir/current.md
+2. Read the latest 5 entries from .memoir/decisions.md
+3. Truncate to fit within 300 tokens
+4. Write to stdout (Claude Code injects this into the system context automatically)
 
-出力フォーマット（stdout）:
+Output format (stdout):
 ---
 memoir context (auto-injected)
 last updated: 2026-05-05T14:23 | commit: abc1234
 
-[current.md の内容]
+[content of current.md]
 
 recent decisions:
-[decisions.md の直近 5 件]
+[latest 5 entries from decisions.md]
 ---
 
-注意: stdout への出力が Claude Code の context に注入される仕組みを利用。
-stderr はログ用途のみ使用。
+Note: stdout output is injected into Claude Code's context.
+stderr is used for logging only.
 ```
 
 ---
 
 ### 6.4 `npx git-memoir decision`
 
-**目的**: アーキテクチャ決定を記録する
+**Purpose**: Record an architecture decision
 
 ```bash
-npx git-memoir decision "JWT を採用" \
-  --reason="モバイル対応で stateless が必要" \
-  --supersedes="session cookie 案"
+npx git-memoir decision "Use JWT" \
+  --reason="need stateless auth for mobile clients" \
+  --supersedes="session cookie approach"
 ```
 
 ```
-処理:
-1. decisions.md に新エントリを先頭追記
-2. 現在の git commit hash を自動付与
-3. current.md の "## decisions made this session" セクションに追記
+Steps:
+1. Prepend new entry to decisions.md
+2. Attach current git commit hash automatically
+3. Append to "## decisions made this session" section of current.md
 ```
 
 ---
 
 ### 6.5 `npx git-memoir status`
 
-**目的**: 現在の memoir 状態を確認
+**Purpose**: Show current memoir state
 
 ```
-出力例:
+Example output:
 memoir status
   project: my-app
   last snapshot: 2026-05-05T14:23 (47 min ago)
@@ -337,39 +337,39 @@ memoir status
 
 ### 6.6 `npx git-memoir setup`
 
-**目的**: Claude Code hooks を設定する（init とは別ステップ）
+**Purpose**: Configure Claude Code hooks (separate step from init)
 
 ```
-処理:
-1. .claude/settings.json の存在確認
-2. hooks セクションへの追記（既存 hooks を壊さない）
-3. 設定後の確認表示
+Steps:
+1. Check for .claude/settings.json
+2. Append to hooks section (without breaking existing hooks)
+3. Display confirmation of configuration
 
-注意: Cursor / Gemini CLI 向けには --ide=cursor|gemini オプションで
-      各ツールの hook フォーマットに変換して出力する
+Note: For Cursor / Gemini CLI, use --ide=cursor|gemini to output
+      hook configuration in each tool's format
 ```
 
 ---
 
 ### 6.7 `npx git-memoir share`
 
-**目的**: .memoir/decisions.md の内容を CLAUDE.md に昇格（チーム共有用）
+**Purpose**: Promote `.memoir/decisions.md` content to CLAUDE.md (for team sharing)
 
 ```
-処理:
-1. decisions.md から "覆す条件" なしの確定済み決定のみ抽出
-2. CLAUDE.md の "## Architecture Decisions" セクションに追記
-3. 追記した内容を表示して確認を求める（--yes で skip）
+Steps:
+1. Extract only confirmed decisions (those without a reversion condition) from decisions.md
+2. Append to "## Architecture Decisions" section of CLAUDE.md
+3. Display appended content and prompt for confirmation (--yes to skip)
 
-用途:
-  個人の作業記憶（.memoir/）からチームの共有知識（CLAUDE.md）へ昇格させるワークフロー
+Use case:
+  Workflow to promote personal working memory (.memoir/) to shared team knowledge (CLAUDE.md)
 ```
 
 ---
 
-## 7. git post-commit hook の実装
+## 7. git post-commit Hook Implementation
 
-`.git/hooks/post-commit` に追記する内容:
+Content appended to `.git/hooks/post-commit`:
 
 ```bash
 #!/bin/sh
@@ -379,11 +379,11 @@ if command -v npx >/dev/null 2>&1; then
 fi
 ```
 
-**重要**: `|| true` で memoir のエラーが git commit を妨げないようにする。
+**Important**: `|| true` ensures memoir errors never block `git commit`.
 
 ---
 
-## 8. config.json スキーマ
+## 8. config.json Schema
 
 ```json
 {
@@ -408,32 +408,33 @@ fi
 
 ---
 
-## 9. トークン計算ロジック
+## 9. Token Estimation Logic
 
-LLM を呼び出さずにトークン数を近似する:
+Approximates token count without an LLM call:
 
 ```typescript
-// 近似式: 英語は 4 chars/token、日本語は 2 chars/token
+// Approximation: ~4 chars/token for English, ~2 chars/token for CJK
 function estimateTokens(text: string): number {
-  const jpChars = (text.match(/[\u3000-\u9fff\uff00-\uffef]/g) || []).length;
-  const otherChars = text.length - jpChars;
-  return Math.ceil(jpChars / 2 + otherChars / 4);
+  const cjkChars = (text.match(/[\u3000-\u9fff\uff00-\uffef]/g) || []).length;
+  const otherChars = text.length - cjkChars;
+  return Math.ceil(cjkChars / 2 + otherChars / 4);
 }
 
 function truncateToTokenLimit(text: string, limit: number): string {
-  // 超過した場合は古いセクションから削る
-  // "## decisions made this session" → "## blocked / next" の順で優先保持
+  // When over limit, drop sections starting from lowest priority
+  // Priority (highest → lowest): "## what we're doing" → "## blocked / next"
+  //   → "## files in focus" → "## decisions made this session"
 }
 ```
 
 ---
 
-## 10. パッケージ構成
+## 10. Package Structure
 
 ```
 git-memoir/
 ├── src/
-│   ├── cli.ts              # CLI エントリポイント (commander.js)
+│   ├── cli.ts              # CLI entry point (commander.js)
 │   ├── commands/
 │   │   ├── init.ts
 │   │   ├── snapshot.ts
@@ -443,25 +444,25 @@ git-memoir/
 │   │   ├── setup.ts
 │   │   └── share.ts
 │   ├── memoir/
-│   │   ├── reader.ts       # .memoir/ ファイルの読み書き
-│   │   ├── writer.ts
-│   │   ├── formatter.ts    # Markdown 生成
-│   │   └── tokenizer.ts    # トークン推定
+│   │   ├── reader.ts       # .memoir/ file reading and parsing
+│   │   ├── writer.ts       # .memoir/ file writing
+│   │   ├── formatter.ts    # Markdown generation
+│   │   └── tokenizer.ts    # Token estimation
 │   ├── git/
-│   │   ├── hooks.ts        # git hook の追記・管理
-│   │   └── info.ts         # git log / diff の取得
+│   │   ├── hooks.ts        # git hook management
+│   │   └── info.ts         # git log / diff wrappers
 │   └── hooks/
-│       ├── claude-code.ts  # .claude/settings.json への追記
+│       ├── claude-code.ts  # .claude/settings.json management
 │       ├── cursor.ts
 │       └── gemini.ts
 ├── scripts/
-│   └── post-commit.sh      # hook テンプレート
+│   └── post-commit.sh      # hook template
 ├── package.json
 ├── tsconfig.json
 └── README.md
 ```
 
-**package.json の bin:**
+**package.json bin:**
 ```json
 {
   "name": "git-memoir",
@@ -479,103 +480,67 @@ git-memoir/
 }
 ```
 
-依存は `commander` のみ（引数パース用）。
+Only one runtime dependency: `commander` (argument parsing).
 
 ---
 
-## 11. エラーハンドリング方針
+## 11. Error Handling Policy
 
-| シナリオ | 挙動 |
+| Scenario | Behaviour |
 |---|---|
-| git リポジトリでない | `init` のみエラー終了。他コマンドは silent skip |
-| .memoir/ が存在しない | 全コマンドが silent skip（init 誘導メッセージのみ） |
-| hook からの呼び出しエラー | 必ず exit 0（開発体験を壊さない） |
-| current.md が壊れている | バックアップして再生成 |
-| git コマンドが見つからない | 警告のみ、memoir は動作継続 |
+| Not a git repository | `init` exits with error; other commands silent-skip |
+| `.memoir/` does not exist | All commands silent-skip (with init prompt message) |
+| Error called from hook | Always exit 0 (do not break the developer experience) |
+| current.md is corrupted | Back up and regenerate |
+| git command not found | Warn only; memoir continues |
 
 ---
 
-## 12. README の骨格（OSS 公開用）
+## 12. Implementation Phases
 
-```markdown
-# git-memoir
+### Phase 1 (MVP)
+- [x] `init` command
+- [x] `snapshot --trigger=commit` (post-commit hook integration)
+- [x] `inject` command (SessionStart hook integration)
+- [x] `status` command
+- [x] current.md / decisions.md format finalised
+- [x] README created, published to GitHub
+- [x] One-command setup via `npx git-memoir init`
 
-> Claude Code のセッション記憶を git commit と同期する、最小限のツール。
+### Phase 2
+- [ ] `setup` command (Cursor / Gemini CLI support)
+- [ ] `decision` command
+- [ ] `share` command
+- [ ] PreCompact hook support
+- [ ] Improved token count accuracy
 
-## なぜ git-memoir か
-
-- claude-mem: 強力だが SQLite + ChromaDB + ONNX が必要
-- Everything Claude Code: 学習コストが高い
-- **git-memoir: git commit したら記憶される。それだけ。**
-
-## インストール
-
-npx git-memoir init
-
-## 使い方
-
-git commit -m "feat: add auth"
-# → .memoir/current.md が自動更新される
-
-# 次のセッション開始時に自動注入される
-claude
-
-## 手動でコンテキストを確認
-
-npx git-memoir status
-
-## アーキテクチャ決定を記録
-
-npx git-memoir decision "JWT を採用" --reason="stateless が必要"
-```
+### Phase 3
+- [ ] LLM summarisation option (`MEMOIR_LLM=claude`)
+- [ ] Team sharing mode (make `.memoir/` git-tracked via config)
+- [ ] VS Code extension (session state visualisation)
+- [ ] `git memoir log` command (browse session history)
 
 ---
 
-## 13. フェーズ別実装計画
+## 13. Implementation Guide for Claude Code
 
-### Phase 1 (MVP / 〜2週間)
-- [ ] `init` コマンド実装
-- [ ] `snapshot --trigger=commit` 実装（post-commit hook 連携）
-- [ ] `inject` コマンド実装（SessionStart hook 連携）
-- [ ] `status` コマンド実装
-- [ ] current.md / decisions.md フォーマット確定
-- [ ] README 作成・GitHub 公開
-- [ ] `npx git-memoir init` でワンコマンド動作確認
+After reading this file, implement in the following order:
 
-### Phase 2 (〜1ヶ月)
-- [ ] `setup` コマンド（Cursor / Gemini CLI 対応）
-- [ ] `decision` コマンド
-- [ ] `share` コマンド
-- [ ] PreCompact hook 対応
-- [ ] トークン数の精度向上
+**Step 1**: Create `src/` directory structure; write TypeScript type definitions first  
+**Step 2**: Implement `src/memoir/reader.ts` and `src/memoir/writer.ts` (core file I/O)  
+**Step 3**: Implement `src/git/info.ts` (`git log` / `git diff` wrappers)  
+**Step 4**: Implement and verify `src/commands/init.ts`  
+**Step 5**: Implement and verify `src/commands/snapshot.ts`  
+**Step 6**: Implement and verify `src/commands/inject.ts` via SessionStart hook  
+**Step 7**: Implement `src/commands/status.ts`  
+**Step 8**: Configure `package.json` `bin`, verify build, confirm `npx` invocation  
 
-### Phase 3 (〜3ヶ月)
-- [ ] LLM 要約オプション（MEMOIR_LLM=claude）
-- [ ] チーム共有モード（.memoir/ を git 管理対象にする設定）
-- [ ] VS Code 拡張（セッション状態の可視化）
-- [ ] `git memoir log` コマンド（セッション履歴のブラウズ）
+Commit after each step (memoir itself will record those commits — good integration test).
+
+**Testing strategy**: Prioritise E2E over unit tests.  
+Write a script under `test/e2e/` that creates a real git repository and exercises the full init → commit → inject flow.
 
 ---
 
-## 14. Claude Code への実装指示
-
-このファイルを読んだ上で、以下の順序で実装を進めること。
-
-**Step 1**: `src/` ディレクトリ構成を作成し、TypeScript の型定義を先に書く
-**Step 2**: `src/memoir/reader.ts` と `src/memoir/writer.ts` を実装（ファイル I/O の核心）
-**Step 3**: `src/git/info.ts` を実装（`git log`・`git diff` のラッパー）
-**Step 4**: `src/commands/init.ts` を実装・動作確認
-**Step 5**: `src/commands/snapshot.ts` を実装・動作確認
-**Step 6**: `src/commands/inject.ts` を実装・SessionStart hook で動作確認
-**Step 7**: `src/commands/status.ts` を実装
-**Step 8**: `package.json` の `bin` 設定・ビルド確認・`npx` での動作確認
-
-各ステップ完了後に `git commit` を行うこと（memoir 自身がそのコミットを記録する動作確認になる）。
-
-**テスト方針**: 単体テストより E2E を優先する。
-`test/e2e/` に実際の git リポジトリを作成して init → commit → inject の一連フローをテストするスクリプトを書くこと。
-
----
-
-*このファイルは git-memoir プロジェクトの実装仕様書です。*
-*Claude Code はこのファイルを参照しながら実装を進めてください。*
+*This file is the implementation specification for the git-memoir project.*
+*Claude Code should refer to this file throughout implementation.*

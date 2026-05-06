@@ -128,10 +128,10 @@ export function parseDecisionsTopN(raw: string, n: number): DecisionEntry[] {
     return {
       date: title.split(" | ")[0]?.trim() ?? "",
       title: title.split(" | ").slice(1).join(" | ").trim(),
-      decision: getField("決定"),
-      reason: getField("理由"),
+      decision: getField("decision"),
+      reason: getField("reason"),
       commit: getField("commit"),
-      reversionCondition: getField("覆す条件") || undefined,
+      reversionCondition: getField("reversion") || undefined,
     };
   });
 }

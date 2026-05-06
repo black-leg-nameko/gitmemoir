@@ -38,15 +38,15 @@ ${blocked}
 
 export function formatDecisionEntry(entry: DecisionEntry): string {
   let text = `## ${entry.date} | ${entry.title}
-**決定**: ${entry.decision}
-**理由**: ${entry.reason}
+**decision**: ${entry.decision}
+**reason**: ${entry.reason}
 **commit**: ${entry.commit}`;
 
   if (entry.supersedes) {
-    text += `\n**覆す条件**: ${entry.supersedes}`;
+    text += `\n**reversion**: ${entry.supersedes}`;
   }
   if (entry.reversionCondition) {
-    text += `\n**覆す条件**: ${entry.reversionCondition}`;
+    text += `\n**reversion**: ${entry.reversionCondition}`;
   }
 
   return text + "\n";
