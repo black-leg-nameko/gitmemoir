@@ -1,8 +1,43 @@
 import * as fs from "fs";
 import * as path from "path";
 import type { MemoirConfig, CurrentSession, DecisionEntry, SessionArchive } from "../types.js";
-import { getMemoirDir } from "./reader.js";
+import { getMemoirDir, readConfig } from "./reader.js";
 import { formatCurrentMd, formatDecisionEntry, formatSessionArchive } from "./formatter.js";
+
+/**
+ * Writes content to filePath after verifying it is not a symlink.
+ * Prevents symlink-redirect attacks where an attacker places a symlink
+ * inside .memoir/ pointing to an arbitrary location on disk.
+ */
+function safeWriteFile(filePath: string, content: string): void {
+  try {
+    if (fs.lstatSync(filePath).isSymbolicLink()) {
+      throw new Error(`memoir: security: refusing to write to symlink: ${filePath}`);
+    }
+  } catch (e: unknown) {
+    // Re-throw our own security errors; ENOENT just means the file doesn't
+    // exist yet, which is fine — we're about to create it.
+    if (e instanceof Error && e.message.startsWith("memoir: security:")) throw e;
+  }
+  fs.writeFileSync(filePath, content, "utf-8");
+}
+
+/**
+ * Appends content to filePath after verifying it is not a symlink.
+ */
+function safeAppendFile(filePath: string, content: string): void {
+  try {
+    if (fs.lstatSync(filePath).isSymbolicLink()) {
+      throw new Error(`memoir: security: refusing to append to symlink: ${filePath}`);
+    }
+  } catch (e: unknown) {
+    if (e instanceof Error && e.message.startsWith("memoir: security:")) throw e;
+  }
+  fs.appendFileSync(filePath, content, "utf-8");
+}
+
+/** Strict pattern for session archive timestamps: "YYYY-MM-DDTHH:MM" */
+const SAFE_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
 export function ensureMemoirDir(projectRoot: string): void {
   const dir = getMemoirDir(projectRoot);
@@ -11,16 +46,23 @@ export function ensureMemoirDir(projectRoot: string): void {
 
 export function writeConfig(projectRoot: string, config: MemoirConfig): void {
   const p = path.join(getMemoirDir(projectRoot), "config.json");
-  fs.writeFileSync(p, JSON.stringify(config, null, 2) + "\n", "utf-8");
+  safeWriteFile(p, JSON.stringify(config, null, 2) + "\n");
 }
 
 export function writeCurrentMd(projectRoot: string, session: CurrentSession): void {
   const p = path.join(getMemoirDir(projectRoot), "current.md");
   const backup = p + ".bak";
   if (fs.existsSync(p)) {
-    fs.copyFileSync(p, backup);
+    // Only copy if current.md itself is not a symlink
+    try {
+      if (!fs.lstatSync(p).isSymbolicLink()) {
+        fs.copyFileSync(p, backup);
+      }
+    } catch {
+      // ignore stat errors — file may have disappeared between existsSync and lstat
+    }
   }
-  fs.writeFileSync(p, formatCurrentMd(session), "utf-8");
+  safeWriteFile(p, formatCurrentMd(session));
   if (fs.existsSync(backup)) fs.unlinkSync(backup);
 }
 
@@ -29,13 +71,13 @@ export function writeDecisionEntry(projectRoot: string, entry: DecisionEntry): v
   const formatted = formatDecisionEntry(entry) + "\n";
 
   if (!fs.existsSync(p)) {
-    fs.writeFileSync(p, "# memoir: decisions log\n\n" + formatted, "utf-8");
+    safeWriteFile(p, "# memoir: decisions log\n\n" + formatted);
   } else {
     const existing = fs.readFileSync(p, "utf-8");
     const headerEnd = existing.indexOf("\n\n") + 2;
     const newContent =
       existing.slice(0, headerEnd) + formatted + existing.slice(headerEnd);
-    fs.writeFileSync(p, newContent, "utf-8");
+    safeWriteFile(p, newContent);
   }
 }
 
@@ -43,10 +85,19 @@ export function archiveSession(projectRoot: string, archive: SessionArchive): vo
   const sessionsDir = path.join(getMemoirDir(projectRoot), "sessions");
   fs.mkdirSync(sessionsDir, { recursive: true });
 
-  const filename = `${archive.timestamp.replace(/[:.]/g, "-")}.md`;
-  const p = path.join(sessionsDir, filename);
-  fs.writeFileSync(p, formatSessionArchive(archive), "utf-8");
+  // Validate timestamp format before using it as a filename.
+  // Only "YYYY-MM-DDTHH:MM" is accepted — prevents path traversal via
+  // crafted timestamp strings (e.g. containing "../").
+  if (!SAFE_TIMESTAMP_RE.test(archive.timestamp)) {
+    throw new Error(`memoir: invalid session timestamp: "${archive.timestamp}"`);
+  }
 
+  // path.basename() as a second-line defence: strips any residual separators.
+  const rawName = archive.timestamp.replace(/[:.]/g, "-") + ".md";
+  const filename = path.basename(rawName);
+  const p = path.join(sessionsDir, filename);
+
+  safeWriteFile(p, formatSessionArchive(archive));
   pruneOldSessions(projectRoot);
 }
 
@@ -68,11 +119,13 @@ export function updateIndexMd(projectRoot: string): void {
   }
 
   const p = path.join(getMemoirDir(projectRoot), "index.md");
-  fs.writeFileSync(p, lines.join("\n") + "\n", "utf-8");
+  safeWriteFile(p, lines.join("\n") + "\n");
 }
 
 function pruneOldSessions(projectRoot: string): void {
-  const config = readConfigSafe(projectRoot);
+  // Use the validated readConfig() — never raw JSON.parse — so pruning
+  // limits cannot be subverted via a malicious config.json.
+  const config = readConfig(projectRoot);
   const sessionsDir = path.join(getMemoirDir(projectRoot), "sessions");
   if (!fs.existsSync(sessionsDir)) return;
 
@@ -95,15 +148,5 @@ function pruneOldSessions(projectRoot: string): void {
     if (!isNaN(d) && d < cutoff) {
       fs.unlinkSync(path.join(sessionsDir, f));
     }
-  }
-}
-
-function readConfigSafe(projectRoot: string): { rotate_sessions: number; retention_days: number } {
-  try {
-    const p = path.join(getMemoirDir(projectRoot), "config.json");
-    if (!fs.existsSync(p)) return { rotate_sessions: 30, retention_days: 7 };
-    return JSON.parse(fs.readFileSync(p, "utf-8"));
-  } catch {
-    return { rotate_sessions: 30, retention_days: 7 };
   }
 }

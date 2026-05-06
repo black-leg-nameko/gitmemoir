@@ -16,10 +16,52 @@ export function readConfig(projectRoot: string): MemoirConfig {
   if (!fs.existsSync(configPath)) return { ...DEFAULT_CONFIG };
   try {
     const raw = fs.readFileSync(configPath, "utf-8");
-    return { ...DEFAULT_CONFIG, ...JSON.parse(raw) };
+    return validateConfig(JSON.parse(raw));
   } catch {
     return { ...DEFAULT_CONFIG };
   }
+}
+
+/**
+ * Validates and clamps every field of a parsed config object.
+ * Rejects wrong types, out-of-bounds numbers, and unexpected structures
+ * so a malicious or corrupt config.json cannot subvert runtime behaviour.
+ */
+function validateConfig(raw: unknown): MemoirConfig {
+  const d = DEFAULT_CONFIG;
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return { ...d };
+  }
+  const r = raw as Record<string, unknown>;
+  const llmRaw =
+    typeof r.llm === "object" && r.llm !== null && !Array.isArray(r.llm)
+      ? (r.llm as Record<string, unknown>)
+      : {};
+  return {
+    version: clampInt(r.version, 1, 99, d.version),
+    retention_days: clampInt(r.retention_days, 1, 365, d.retention_days),
+    max_inject_tokens: clampInt(r.max_inject_tokens, 50, 10_000, d.max_inject_tokens),
+    rotate_sessions: clampInt(r.rotate_sessions, 1, 1_000, d.rotate_sessions),
+    decisions_in_inject: clampInt(r.decisions_in_inject, 0, 50, d.decisions_in_inject),
+    llm: {
+      enabled: typeof llmRaw.enabled === "boolean" ? llmRaw.enabled : d.llm.enabled,
+      provider: typeof llmRaw.provider === "string" ? llmRaw.provider : d.llm.provider,
+      model: typeof llmRaw.model === "string" ? llmRaw.model : d.llm.model,
+    },
+    ignore_patterns: Array.isArray(r.ignore_patterns)
+      ? r.ignore_patterns
+          .filter((x): x is string => typeof x === "string")
+          .slice(0, 100)
+      : d.ignore_patterns,
+  };
+}
+
+/** Clamps a value to [min, max]. Returns fallback if not a finite integer. */
+function clampInt(val: unknown, min: number, max: number, fallback: number): number {
+  if (typeof val !== "number" || !Number.isFinite(val) || !Number.isInteger(val)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, val));
 }
 
 export function readCurrentMd(projectRoot: string): string | null {

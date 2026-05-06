@@ -1,55 +1,59 @@
-import { execSync } from "child_process";
+import { spawnSync } from "child_process";
 import type { GitCommitInfo, GitDiffInfo } from "../types.js";
 
-function run(cmd: string, cwd: string): string {
-  try {
-    return execSync(cmd, { cwd, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }).trim();
-  } catch {
-    return "";
-  }
+/**
+ * Runs a git command with array arguments (no shell interpretation).
+ * Using spawnSync instead of execSync eliminates all shell injection risk —
+ * arguments are passed directly to the process without a shell intermediary.
+ */
+function runArgs(args: string[], cwd: string): string {
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  if (result.error || result.status !== 0) return "";
+  return (result.stdout ?? "").trim();
 }
 
 export function isGitRepo(dir: string): boolean {
-  try {
-    execSync("git rev-parse --git-dir", { cwd: dir, stdio: "pipe" });
-    return true;
-  } catch {
-    return false;
-  }
+  const result = spawnSync("git", ["rev-parse", "--git-dir"], {
+    cwd: dir,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  return !result.error && result.status === 0;
 }
 
 export function getProjectRoot(cwd: string): string {
-  try {
-    return execSync("git rev-parse --show-toplevel", {
-      cwd,
-      encoding: "utf-8",
-      stdio: ["pipe", "pipe", "pipe"],
-    }).trim();
-  } catch {
-    return cwd;
-  }
+  return runArgs(["rev-parse", "--show-toplevel"], cwd) || cwd;
 }
 
 export function getLatestCommit(cwd: string): GitCommitInfo | null {
-  const hash = run("git log -1 --format=%H", cwd);
+  const hash = runArgs(["log", "-1", "--format=%H"], cwd);
   if (!hash) return null;
 
   return {
     hash,
     shortHash: hash.slice(0, 7),
-    message: run("git log -1 --format=%s", cwd),
-    timestamp: run("git log -1 --format=%cI", cwd),
+    message: runArgs(["log", "-1", "--format=%s"], cwd),
+    timestamp: runArgs(["log", "-1", "--format=%cI"], cwd),
     branch: getCurrentBranch(cwd),
   };
 }
 
 export function getCurrentBranch(cwd: string): string {
-  return run("git rev-parse --abbrev-ref HEAD", cwd) || "HEAD";
+  return runArgs(["rev-parse", "--abbrev-ref", "HEAD"], cwd) || "HEAD";
 }
 
 export function getChangedFilesLastN(cwd: string, n: number): string[] {
-  const raw = run(`git diff --name-only HEAD~${n} HEAD 2>/dev/null || git diff --name-only HEAD`, cwd);
+  // Sanitize n: must be a positive integer to prevent any injection via HEAD~N
+  const safeN = Math.max(1, Math.floor(Math.abs(n)));
+
+  // Try HEAD~N..HEAD first; fall back to staged-vs-HEAD if not enough commits
+  let raw = runArgs(["diff", "--name-only", `HEAD~${safeN}`, "HEAD"], cwd);
+  if (!raw) raw = runArgs(["diff", "--name-only", "HEAD"], cwd);
   if (!raw) return [];
+
   return [...new Set(raw.split("\n").filter(Boolean))];
 }
 
@@ -64,6 +68,6 @@ export function getProjectName(cwd: string): string {
 }
 
 export function getCommitCount(cwd: string): number {
-  const out = run("git rev-list --count HEAD 2>/dev/null", cwd);
+  const out = runArgs(["rev-list", "--count", "HEAD"], cwd);
   return parseInt(out, 10) || 0;
 }

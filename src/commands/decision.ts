@@ -3,6 +3,21 @@ import { isGitRepo, getProjectRoot, getLatestCommit } from "../git/info.js";
 import { memoirExists, readCurrentMd, parseCurrentMd } from "../memoir/reader.js";
 import { writeDecisionEntry, writeCurrentMd } from "../memoir/writer.js";
 
+/** Maximum length for any user-supplied text field. */
+const MAX_INPUT_LEN = 2_000;
+
+/**
+ * Strips control characters (newlines, tabs, etc.) and trims whitespace.
+ * Newlines in decision text would break the markdown structure that
+ * parseDecisionsTopN() relies on (decisions are delimited by "## " headers).
+ */
+function sanitizeInput(s: string): string {
+  return s
+    .replace(/[\r\n\t\x00-\x1f\x7f]+/g, " ")
+    .trim()
+    .slice(0, MAX_INPUT_LEN);
+}
+
 export function runDecision(cwd: string, decisionText: string, options: DecisionOptions = {}): void {
   if (!isGitRepo(cwd)) {
     console.error("memoir: error: not a git repository.");
@@ -19,13 +34,20 @@ export function runDecision(cwd: string, decisionText: string, options: Decision
   const commit = getLatestCommit(root);
   const today = new Date().toISOString().slice(0, 10);
 
+  // Sanitize all user-supplied strings before they touch the filesystem.
+  // Control characters (especially newlines) would corrupt the markdown
+  // structure that the parser depends on for splitting decision blocks.
+  const safeText = sanitizeInput(decisionText);
+  const safeReason = sanitizeInput(options.reason ?? "(no reason provided)");
+  const safeSupersedes = options.supersedes ? sanitizeInput(options.supersedes) : undefined;
+
   const entry: DecisionEntry = {
     date: today,
-    title: decisionText,
-    decision: decisionText,
-    reason: options.reason ?? "(no reason provided)",
+    title: safeText,
+    decision: safeText,
+    reason: safeReason,
     commit: commit?.shortHash ?? "HEAD",
-    supersedes: options.supersedes,
+    supersedes: safeSupersedes,
   };
 
   writeDecisionEntry(root, entry);
@@ -39,7 +61,7 @@ export function runDecision(cwd: string, decisionText: string, options: Decision
       updated: new Date().toISOString(),
       decisionsThisSession: [
         ...(parsed.decisionsThisSession ?? []),
-        decisionText,
+        safeText,
       ],
     };
     // Merge with required fields

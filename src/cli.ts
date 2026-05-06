@@ -9,6 +9,8 @@ import { runDecision } from "./commands/decision.js";
 import { runShare } from "./commands/share.js";
 import type { SnapshotTrigger } from "./types.js";
 
+const VALID_TRIGGERS: readonly SnapshotTrigger[] = ["precompact", "stop", "manual", "commit"];
+
 const program = new Command();
 
 program
@@ -28,6 +30,14 @@ program
   .option("--trigger <trigger>", "Trigger type: precompact | stop | manual | commit", "manual")
   .option("--message <message>", "Optional supplemental message")
   .action((opts) => {
+    // TypeScript's `as` cast is erased at runtime — validate explicitly.
+    if (!VALID_TRIGGERS.includes(opts.trigger as SnapshotTrigger)) {
+      console.error(
+        `memoir: error: invalid trigger '${opts.trigger}'. ` +
+          `Must be one of: ${VALID_TRIGGERS.join(", ")}`
+      );
+      process.exit(1);
+    }
     runSnapshot(process.cwd(), {
       trigger: opts.trigger as SnapshotTrigger,
       message: opts.message,
