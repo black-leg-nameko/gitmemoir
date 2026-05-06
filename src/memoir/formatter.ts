@@ -13,7 +13,7 @@ export function formatCurrentMd(session: CurrentSession): string {
 
   const blocked =
     session.blockedNext.length > 0
-      ? session.blockedNext.map((b) => `- [ ] ${b.replace(/^- \[ \] /, "")}`).join("\n")
+      ? session.blockedNext.map((b) => `- [ ] ${b}`).join("\n")
       : "- [ ] (none)";
 
   return `# memoir: current session

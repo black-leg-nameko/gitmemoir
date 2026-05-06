@@ -64,7 +64,7 @@ export function parseCurrentMd(raw: string): Partial<CurrentSession> {
 
   result.whatWereDoing = extractSection(raw, "what we're doing");
   result.decisionsThisSession = extractListItems(raw, "decisions made this session");
-  result.blockedNext = extractListItems(raw, "blocked / next");
+  result.blockedNext = extractChecklistItems(raw, "blocked / next");
   result.filesInFocus = extractListItems(raw, "files in focus");
 
   return result;
@@ -101,6 +101,13 @@ function extractListItems(raw: string, sectionName: string): string[] {
     .split("\n")
     .filter((l) => l.startsWith("- "))
     .map((l) => l.replace(/^- /, "").trim());
+}
+
+// Like extractListItems but strips ALL leading [ ] / [x] checkbox prefixes
+function extractChecklistItems(raw: string, sectionName: string): string[] {
+  return extractListItems(raw, sectionName).map((item) =>
+    item.replace(/^(\[[ xX]\] )+/, "")
+  );
 }
 
 function escapeRe(s: string): string {

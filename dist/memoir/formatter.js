@@ -9,7 +9,7 @@ function formatCurrentMd(session) {
         ? session.decisionsThisSession.map((d) => `- ${d}`).join("\n")
         : "- (none)";
     const blocked = session.blockedNext.length > 0
-        ? session.blockedNext.map((b) => `- [ ] ${b.replace(/^- \[ \] /, "")}`).join("\n")
+        ? session.blockedNext.map((b) => `- [ ] ${b}`).join("\n")
         : "- [ ] (none)";
     return `# memoir: current session
 

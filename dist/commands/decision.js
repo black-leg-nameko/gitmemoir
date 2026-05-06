@@ -40,8 +40,8 @@ function runDecision(cwd, decisionText, options = {}) {
         // Merge with required fields
         const fullSession = {
             updated: updated.updated ?? new Date().toISOString(),
-            commit: parsed.commit ?? "(unknown)",
-            branch: parsed.branch ?? "HEAD",
+            commit: commit ? `${commit.shortHash} (${commit.message})` : (parsed.commit ?? "(unknown)"),
+            branch: commit?.branch ?? parsed.branch ?? "HEAD",
             whatWereDoing: parsed.whatWereDoing ?? "",
             filesInFocus: parsed.filesInFocus ?? [],
             decisionsThisSession: updated.decisionsThisSession,
