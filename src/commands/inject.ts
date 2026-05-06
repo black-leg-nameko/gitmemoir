@@ -52,7 +52,8 @@ export function runInject(cwd: string): void {
 
 function formatDecisionsSnippet(raw: string, n: number): string {
   const entries = parseDecisionsTopN(raw, n);
+  if (entries.length === 0) return "";
   return entries
-    .map((e) => `- [${e.date}] ${e.title}: ${e.decision} (${e.reason})`)
+    .map((e) => `- [${e.date}] ${e.title} — ${e.reason}`)
     .join("\n");
 }

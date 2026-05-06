@@ -71,7 +71,12 @@ export function parseCurrentMd(raw: string): Partial<CurrentSession> {
 }
 
 export function parseDecisionsTopN(raw: string, n: number): DecisionEntry[] {
-  const blocks = raw.split(/^## /m).filter((b) => b.trim());
+  const blocks = raw.split(/^## /m).filter((b) => {
+    const firstLine = b.trim().split("\n")[0] ?? "";
+    // Valid decision block: "YYYY-MM-DD | title"
+    return /^\d{4}-\d{2}-\d{2} \| /.test(firstLine);
+  });
+
   return blocks.slice(0, n).map((block) => {
     const lines = block.trim().split("\n");
     const title = lines[0]?.trim() ?? "";

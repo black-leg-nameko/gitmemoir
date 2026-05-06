@@ -1,1 +1,4 @@
 .memoir/
+dist/
+node_modules/
+*.tsbuildinfo

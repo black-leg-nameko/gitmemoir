@@ -11,8 +11,14 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "node --test test/e2e/**/*.js"
+    "test": "node --test test/e2e/**/*.js",
+    "prepublishOnly": "tsc"
   },
+  "files": [
+    "dist/",
+    "scripts/",
+    "README.md"
+  ],
   "dependencies": {
     "commander": "^12.0.0"
   },
