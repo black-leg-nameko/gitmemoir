@@ -10,24 +10,27 @@ interface HookStatus {
 }
 
 export function hasClaudeCodeHooks(projectRoot: string): HookStatus {
-  const settingsPath = findSettingsJson(projectRoot);
-  if (!settingsPath || !fs.existsSync(settingsPath)) {
+  const files = findAllSettingsFiles(projectRoot);
+  if (files.length === 0) {
     return { sessionStart: false, preCompact: false, stop: false };
   }
 
-  try {
-    const raw = fs.readFileSync(settingsPath, "utf-8");
-    const settings = JSON.parse(raw);
-    const hooks = settings?.hooks ?? {};
+  const status: HookStatus = { sessionStart: false, preCompact: false, stop: false };
 
-    return {
-      sessionStart: hasHookEntry(hooks, "SessionStart"),
-      preCompact: hasHookEntry(hooks, "PreCompact"),
-      stop: hasHookEntry(hooks, "Stop"),
-    };
-  } catch {
-    return { sessionStart: false, preCompact: false, stop: false };
+  for (const settingsPath of files) {
+    try {
+      const raw = fs.readFileSync(settingsPath, "utf-8");
+      const settings = JSON.parse(raw);
+      const hooks = settings?.hooks ?? {};
+      if (hasHookEntry(hooks, "SessionStart")) status.sessionStart = true;
+      if (hasHookEntry(hooks, "PreCompact")) status.preCompact = true;
+      if (hasHookEntry(hooks, "Stop")) status.stop = true;
+    } catch {
+      // skip corrupt file
+    }
   }
+
+  return status;
 }
 
 export function addClaudeCodeHooks(projectRoot: string): void {
@@ -75,10 +78,16 @@ function mergeHookEntry(existing: unknown[] | undefined, newEntry: unknown): unk
   return [...arr, newEntry];
 }
 
-function findSettingsJson(projectRoot: string): string | null {
-  const local = path.join(projectRoot, ".claude", "settings.json");
-  if (fs.existsSync(local)) return local;
-  const localAlt = path.join(projectRoot, ".claude", "settings.local.json");
-  if (fs.existsSync(localAlt)) return localAlt;
-  return local;
+// memoir always writes to settings.json (never settings.local.json, which Claude Code manages)
+function findSettingsJson(projectRoot: string): string {
+  return path.join(projectRoot, ".claude", "settings.json");
+}
+
+// For status checks, search both settings files
+function findAllSettingsFiles(projectRoot: string): string[] {
+  const candidates = [
+    path.join(projectRoot, ".claude", "settings.json"),
+    path.join(projectRoot, ".claude", "settings.local.json"),
+  ];
+  return candidates.filter((p) => fs.existsSync(p));
 }
